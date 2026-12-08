@@ -1,19 +1,19 @@
-# Delta Exchange, BingX, and Binance multi-timeframe signal scanner
+# 15-minute crypto signal scanner
 
-This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute, 1-hour, and daily candles**. It retains the existing RSI/MACD/EMA50 alerts and adds a separate MA/ST/VWAP strategy, so either strategy can alert independently:
+This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute candles only**. Hourly and daily scans are maintained independently in the [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner). This scanner sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
 
 - Existing long/short setups: RSI > 70 with bullish MACD and close > EMA50, or RSI < 30 with bearish MACD and close < EMA50.
 - Added MA/ST/VWAP setups: EMA(9/26/50), SuperTrend(10,3) and SuperTrend(20,5), UTC-session VWAP, RSI(14), MACD(12,26,9), and PVT confirmation for pullback and breakout entries.
 
 The added strategy sends alert-only trade plans. It does not place or manage orders. Each entry alert calculates a signal-close entry, initial stop, per-unit risk, and TP1; it also includes the requested partial-exit and trailing guidance. Fees, slippage, position sizing, fills, and live exit monitoring are not calculated or managed.
 
-Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight. On daily scans, VWAP is computed from the daily candles available to that scan.
+Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight.
 
 - **Mode A pullback:** Requires the same non-neutral regime on the current and previous completed candles. Longs must hold above ST10 and EMA50, close back above EMA9 with EMA9 > EMA26, and confirm with RSI, rising MACD histogram, and PVT > EMA(PVT,10). Shorts use the mirrored conditions.
 - **Mode B breakout:** Requires a close crossing ST10, EMA9/26 crossing within the last three candles, MACD/RSI/PVT confirmation, and the directional ST10 flip. It can trigger from neutral conditions if these breakout confirmations pass.
 - **Risk plan:** Initial stop is beyond the more conservative of ST10 and the five-candle swing, with a 0.15 × ATR(14) buffer. TP1 is 1.5R, or ST20 for a countertrend breakout when that target is on the profitable side. The alert recommends taking 50% at TP1, moving the stop to breakeven plus fees, and trailing the rest on ST10 candle closes. It also states the RSI/EMA cross exit condition.
 
-Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange/timeframe scans are retried every 60 seconds until complete, without repeating already completed pairs. The workflow scans 15-minute candles at 02, 17, 32, and 47 minutes past each UTC hour, hourly candles at 02 minutes past each UTC hour, and daily candles at 00:02 UTC (05:32 IST). A signal is sent once while the condition remains true for that exchange, symbol, and timeframe; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
+Only new signal alerts are sent, grouped by exchange. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. The workflow scans completed 15-minute candles at 02, 17, 32, and 47 minutes past each UTC hour. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange and setup.
 
 The scanner uses the exchanges' public market-data endpoints and does not place trades or require an API key:
 
@@ -85,25 +85,19 @@ perpetual contract.
 
 ## Run
 
-Run a continuous hourly scan (the default):
+Run a continuous 15-minute scan (the default):
 
 ```powershell
 python main.py
 ```
 
-To scan all enabled timeframes continuously:
-
-```powershell
-python main.py --timeframe all
-```
-
 ## GitHub Actions automation
 
-The `Delta scanner` workflow runs 15-minute scans at 02, 17, 32, and 47 minutes past each UTC hour, hourly scans at 02 minutes past each UTC hour, and daily scans at 00:02 UTC (05:32 IST). GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
+The `Delta scanner 15m` workflow runs 15-minute scans at 02, 17, 32, and 47 minutes past each UTC hour. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
 and `TELEGRAM_CHAT_ID` as repository secrets under **Settings → Secrets and variables
 → Actions**. You can also start a scan manually from the repository's **Actions** tab.
 
-Run all enabled timeframes once:
+Run one 15-minute scan:
 
 ```powershell
 python main.py --once
@@ -113,8 +107,6 @@ Run one timeframe:
 
 ```powershell
 python main.py --once --timeframe 15m
-python main.py --once --timeframe 1h
-python main.py --once --timeframe 1d
 ```
 
 Preview signals without Telegram or changing the saved alert state:

@@ -880,7 +880,7 @@ class EnvironmentFileTests(unittest.TestCase):
 
 
 class ScannerCreationTests(unittest.TestCase):
-    def test_15m_scanning_is_enabled_and_default_includes_all_timeframes(self) -> None:
+    def test_only_15m_scanning_is_enabled_by_default(self) -> None:
         with (
             patch("scanner.load_environment_file"),
             patch("scanner.AlertStore"),
@@ -904,14 +904,24 @@ class ScannerCreationTests(unittest.TestCase):
         try:
             self.assertEqual(
                 {item.timeframe for item in scanner.scanners},
-                {"15m", "1h", "1d"},
+                {"15m"},
             )
         finally:
             stores.close()
 
-    def test_cli_accepts_15m_timeframe(self) -> None:
-        with patch("sys.argv", ["main.py", "--timeframe", "15m"]):
+    def test_other_timeframes_are_rejected(self) -> None:
+        with (
+            patch("scanner.load_environment_file"),
+            patch.dict("os.environ", {"BINANCE_ENABLED": "false"}, clear=True),
+        ):
+            with self.assertRaisesRegex(ValueError, "only supports 15-minute"):
+                create_scanner(dry_run=True, timeframes=("1h",))
+
+        with patch("sys.argv", ["main.py"]):
             self.assertEqual(parse_args().timeframe, "15m")
+        with patch("sys.argv", ["main.py", "--timeframe", "1h"]):
+            with self.assertRaises(SystemExit):
+                parse_args()
 
     def test_binance_is_enabled_by_default_and_can_be_disabled(self) -> None:
         for setting, expected_exchanges in (
@@ -929,7 +939,7 @@ class ScannerCreationTests(unittest.TestCase):
                 ):
                     scanner, stores = create_scanner(
                         dry_run=True,
-                        timeframes=("1h",),
+                        timeframes=("15m",),
                     )
                 try:
                     self.assertEqual(
@@ -945,7 +955,7 @@ class ScannerCreationTests(unittest.TestCase):
             patch.dict("os.environ", {"BINANCE_ENABLED": "sometimes"}, clear=True),
         ):
             with self.assertRaisesRegex(ValueError, "BINANCE_ENABLED must be true or false"):
-                create_scanner(dry_run=True, timeframes=("1h",))
+                create_scanner(dry_run=True, timeframes=("15m",))
 
 
 class AlertStoreTests(unittest.TestCase):
