@@ -1,6 +1,6 @@
-# Daily crypto signal scanner
+# Multi-timeframe crypto signal scanner
 
-This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **daily candles only**. The 15-minute and hourly scans are maintained independently in the [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner). This scanner sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
+This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute, 1-hour, and daily candles**. It sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
 
 - Existing long/short setups: RSI > 70 with bullish MACD and close > EMA50, or RSI < 30 with bearish MACD and close < EMA50.
 - Added MA/ST/VWAP setups: EMA(9/26/50), SuperTrend(10,3) and SuperTrend(20,5), UTC-session VWAP, RSI(14), MACD(12,26,9), and PVT confirmation for pullback and breakout entries.
@@ -13,7 +13,7 @@ Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight.
 - **Mode B breakout:** Requires a close crossing ST10, EMA9/26 crossing within the last three candles, MACD/RSI/PVT confirmation, and the directional ST10 flip. It can trigger from neutral conditions if these breakout confirmations pass.
 - **Risk plan:** Initial stop is beyond the more conservative of ST10 and the five-candle swing, with a 0.15 × ATR(14) buffer. TP1 is 1.5R, or ST20 for a countertrend breakout when that target is on the profitable side. The alert recommends taking 50% at TP1, moving the stop to breakeven plus fees, and trailing the rest on ST10 candle closes. It also states the RSI/EMA cross exit condition.
 
-Only new signal alerts are sent, grouped by exchange. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. The workflow scans completed daily candles shortly after midnight UTC. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange and setup.
+Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. The workflow runs every 15 minutes and checks all three timeframes. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
 
 The scanner uses the exchanges' public market-data endpoints and does not place trades or require an API key:
 
@@ -75,7 +75,8 @@ contracts for that exchange/timeframe. Local `.env` symbol lists are not used.
 Binance scans USD-M USDT perpetuals. Sheet symbols such as `BTC-USDT` are normalized to
 Binance's `BTCUSDT` format. Only active symbols Binance lists as trading USDT perpetuals are
 scanned; indices and commodities unsupported by Binance USD-M Futures are skipped.
-Binance daily rows can be controlled with `Exchange=BINANCE`, `Timeframe=1D`, and the
+Binance rows can be controlled independently with `Exchange=BINANCE`, `Timeframe=15M`,
+`1H`, or `1D`, and the matching `BINANCE_15M_SYMBOLS`, `BINANCE_1H_SYMBOLS`, or
 `BINANCE_1D_SYMBOLS` source key.
 
 To use another sheet, set `GOOGLE_SHEET_CSV_URL` in `.env` to its public CSV export URL.
@@ -84,7 +85,7 @@ perpetual contract.
 
 ## Run
 
-Run a continuous daily scan (the default):
+Run continuous scans on all three timeframes (the default):
 
 ```powershell
 python main.py
@@ -92,21 +93,24 @@ python main.py
 
 ## GitHub Actions automation
 
-The `Delta scanner 1d` workflow runs daily scans shortly after midnight UTC. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
+The `Delta scanner multi-timeframe` workflow scans all three timeframes every 15 minutes. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
 and `TELEGRAM_CHAT_ID` as repository secrets under **Settings → Secrets and variables
 → Actions**. You can also start a scan manually from the repository's **Actions** tab.
 
-Run one daily scan:
+Run one scan across all timeframes:
 
 ```powershell
 python main.py --once
 ```
 
-Run one daily timeframe scan:
+Run one scan for a single timeframe:
 
 ```powershell
-python main.py --once --timeframe 1d
+python main.py --once --timeframe 1h
 ```
+
+Pass `--timeframe` multiple times to select multiple intervals. Without it, scans use
+`15m`, `1h`, and `1d`.
 
 Preview signals without Telegram or changing the saved alert state:
 

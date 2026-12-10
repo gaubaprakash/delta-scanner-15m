@@ -880,21 +880,7 @@ class EnvironmentFileTests(unittest.TestCase):
 
 
 class ScannerCreationTests(unittest.TestCase):
-    def test_only_daily_scanning_is_enabled_by_default(self) -> None:
-        with (
-            patch("scanner.load_environment_file"),
-            patch("scanner.AlertStore"),
-            patch.dict("os.environ", {"BINANCE_ENABLED": "false"}, clear=True),
-        ):
-            scanner, stores = create_scanner(dry_run=True, timeframes=("1d",))
-        try:
-            self.assertEqual(
-                {item.timeframe for item in scanner.scanners},
-                {"1d"},
-            )
-        finally:
-            stores.close()
-
+    def test_all_timeframes_are_enabled_by_default_and_can_be_selected(self) -> None:
         with (
             patch("scanner.load_environment_file"),
             patch("scanner.AlertStore"),
@@ -904,22 +890,38 @@ class ScannerCreationTests(unittest.TestCase):
         try:
             self.assertEqual(
                 {item.timeframe for item in scanner.scanners},
-                {"1d"},
+                {"15m", "1h", "1d"},
             )
         finally:
             stores.close()
 
-    def test_non_daily_timeframes_are_rejected(self) -> None:
+        with (
+            patch("scanner.load_environment_file"),
+            patch("scanner.AlertStore"),
+            patch.dict("os.environ", {"BINANCE_ENABLED": "false"}, clear=True),
+        ):
+            scanner, stores = create_scanner(dry_run=True, timeframes=("1h",))
+        try:
+            self.assertEqual(
+                {item.timeframe for item in scanner.scanners},
+                {"1h"},
+            )
+        finally:
+            stores.close()
+
+    def test_unsupported_timeframes_are_rejected(self) -> None:
         with (
             patch("scanner.load_environment_file"),
             patch.dict("os.environ", {"BINANCE_ENABLED": "false"}, clear=True),
         ):
-            with self.assertRaisesRegex(ValueError, "only supports daily"):
-                create_scanner(dry_run=True, timeframes=("15m",))
+            with self.assertRaisesRegex(ValueError, "Unsupported timeframe"):
+                create_scanner(dry_run=True, timeframes=("5m",))
 
         with patch("sys.argv", ["main.py"]):
-            self.assertEqual(parse_args().timeframe, "1d")
-        with patch("sys.argv", ["main.py", "--timeframe", "15m"]):
+            self.assertIsNone(parse_args().timeframe)
+        with patch("sys.argv", ["main.py", "--timeframe", "15m", "--timeframe", "1h"]):
+            self.assertEqual(parse_args().timeframe, ["15m", "1h"])
+        with patch("sys.argv", ["main.py", "--timeframe", "5m"]):
             with self.assertRaises(SystemExit):
                 parse_args()
 
