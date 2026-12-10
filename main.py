@@ -30,7 +30,7 @@ class ISTFormatter(logging.Formatter):
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Scan Delta Exchange and BingX perpetuals for 15-minute signals."
+            "Scan Delta Exchange and BingX perpetuals for daily signals."
         )
     )
     parser.add_argument(
@@ -45,9 +45,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--timeframe",
-        choices=("15m",),
-        default="15m",
-        help="Timeframe to scan; only 15-minute candles are supported.",
+        choices=("1d",),
+        default="1d",
+        help="Timeframe to scan; only daily candles are supported.",
     )
     parser.add_argument(
         "--telegram-chat-id",

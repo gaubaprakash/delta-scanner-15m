@@ -1,11 +1,11 @@
-name: Delta scanner 15m
+name: Delta scanner 1d
 
 on:
   push:
     branches:
       - main
   schedule:
-    - cron: "2,17,32,47 * * * *"
+    - cron: "5 0 * * *"
   workflow_dispatch:
 
 permissions:
@@ -28,26 +28,26 @@ jobs:
         with:
           python-version: "3.10"
 
-      - name: Restore 15-minute scanner state
+      - name: Restore daily scanner state
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
         uses: actions/cache/restore@v4
         with:
           path: |
-            delta_scanner_state.sqlite3
-            bingx_scanner_state.sqlite3
-          key: scanner-15m-state-${{ github.run_id }}
+            delta_scanner_1d_state.sqlite3
+            bingx_scanner_1d_state.sqlite3
+          key: scanner-1d-state-${{ github.run_id }}
           restore-keys: |
-            scanner-15m-state-
+            scanner-1d-state-
 
-      - name: Run 15-minute scan
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '2,17,32,47 * * * *'
+      - name: Run daily scan
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '5 0 * * *'
         run: python main.py --once
 
-      - name: Save 15-minute scanner state
+      - name: Save daily scanner state
         if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         uses: actions/cache/save@v4
         with:
           path: |
-            delta_scanner_state.sqlite3
-            bingx_scanner_state.sqlite3
-          key: scanner-15m-state-${{ github.run_id }}
+            delta_scanner_1d_state.sqlite3
+            bingx_scanner_1d_state.sqlite3
+          key: scanner-1d-state-${{ github.run_id }}
