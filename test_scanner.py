@@ -1123,7 +1123,7 @@ class AlertStoreTests(unittest.TestCase):
         self.assertTrue(
             all(
                 message.startswith(
-                    "Delta Exchange | 15-minute signals (completed candle)\n\n"
+                    "DS15 | Delta Exchange | 15-minute signals (completed candle)\n\n"
                 )
                 for message, _ in messages
             )
@@ -1158,7 +1158,7 @@ class AlertStoreTests(unittest.TestCase):
         self.assertEqual(len(messages), 2)
         self.assertTrue(
             messages[0][0].startswith(
-                "Delta Exchange | 15-minute signals (completed candle)"
+                "DS15 | Delta Exchange | 15-minute signals (completed candle)"
             )
         )
         self.assertIn("BULLUSD: RSI > 70 and bullish MACD", messages[0][0])
@@ -1166,7 +1166,7 @@ class AlertStoreTests(unittest.TestCase):
         self.assertIn("Candle close: 1970-01-01 06:00 IST", messages[0][0])
         self.assertTrue(
             messages[1][0].startswith(
-                "BingX | 15-minute signals (completed candle)"
+                "DS15 | BingX | 15-minute signals (completed candle)"
             )
         )
         self.assertIn("BINGX-BULL: RSI > 70 and bullish MACD", messages[1][0])
@@ -1222,12 +1222,12 @@ class AlertStoreTests(unittest.TestCase):
         messages = _format_messages(signals)
 
         self.assertEqual(len(messages), 4)
-        self.assertTrue(messages[0][0].startswith("Delta Exchange | 15-minute"))
-        self.assertTrue(messages[1][0].startswith("Binance USD-M Futures | 15-minute"))
+        self.assertTrue(messages[0][0].startswith("DS15 | Delta Exchange | 15-minute"))
+        self.assertTrue(messages[1][0].startswith("DS15 | Binance USD-M Futures | 15-minute"))
         self.assertIn("XRPUSDT:", messages[1][0])
-        self.assertTrue(messages[2][0].startswith("BingX | 1-hour"))
+        self.assertTrue(messages[2][0].startswith("DS15 | BingX | 1-hour"))
         self.assertIn("ETH-USDT:", messages[2][0])
-        self.assertTrue(messages[3][0].startswith("Delta Exchange | daily"))
+        self.assertTrue(messages[3][0].startswith("DS15 | Delta Exchange | daily"))
 
 
 class MultiExchangeScannerTests(unittest.TestCase):
@@ -1372,10 +1372,10 @@ class MultiExchangeScannerTests(unittest.TestCase):
         MultiExchangeScanner(scanners).scan()
 
         self.assertEqual(len(telegram.messages), 2)
-        self.assertTrue(telegram.messages[0].startswith("Delta Exchange | 15-minute"))
+        self.assertTrue(telegram.messages[0].startswith("DS15 | Delta Exchange | 15-minute"))
         self.assertIn("BTCUSD:", telegram.messages[0])
         self.assertIn("bullish", telegram.messages[0])
-        self.assertTrue(telegram.messages[1].startswith("BingX | 15-minute"))
+        self.assertTrue(telegram.messages[1].startswith("DS15 | BingX | 15-minute"))
         self.assertIn("ETH-USDT:", telegram.messages[1])
         self.assertIn("bearish", telegram.messages[1])
         self.assertEqual(scanners[0].store.active, [delta_signal])
