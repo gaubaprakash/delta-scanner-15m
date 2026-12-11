@@ -1,17 +1,17 @@
 # Multi-timeframe crypto signal scanner
 
-This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute, 1-hour, and daily candles**. It sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
+This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute, 1-hour, and daily candles**. It sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP directional strategy alerts.
 
 - Existing long/short setups: RSI > 70 with bullish MACD and close > EMA50, or RSI < 30 with bearish MACD and close < EMA50.
-- Added MA/ST/VWAP setups: EMA(9/26/50), SuperTrend(10,3) and SuperTrend(20,5), UTC-session VWAP, RSI(14), MACD(12,26,9), and PVT confirmation for pullback and breakout entries.
+- MA/ST/VWAP strategy: EMA(9/26/50), SuperTrend(10,3) and SuperTrend(20,5), UTC-session VWAP, RSI(14), MACD(12,26,9), and PVT confirmation for symmetric long and short pullbacks. It evaluates completed candles and returns one of `LONG`, `SHORT`, or `FLAT`; at most one directional setup is emitted per symbol and candle.
 
-The added strategy sends alert-only trade plans. It does not place or manage orders. Each entry alert calculates a signal-close entry, initial stop, per-unit risk, and TP1; it also includes the requested partial-exit and trailing guidance. Fees, slippage, position sizing, fills, and live exit monitoring are not calculated or managed.
+The strategy sends alert-only trade plans; it does not place or manage orders. Entry alerts calculate a signal-close entry, initial stop, per-unit risk, TP1, a fee buffer, and the post-TP1 stop. The fee buffer is entry × 0.0005 × 2. A signal is suppressed unless `(TP1 reward − fee buffer) / (initial risk + fee buffer) >= 1.2`. Slippage, position sizing, fills, and live exit monitoring are not calculated or managed.
 
 Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight.
 
-- **Mode A pullback:** Requires the same non-neutral regime on the current and previous completed candles. Longs must hold above ST10 and EMA50, close back above EMA9 with EMA9 > EMA26, and confirm with RSI, rising MACD histogram, and PVT > EMA(PVT,10). Shorts use the mirrored conditions.
-- **Mode B breakout:** Requires a close crossing ST10, EMA9/26 crossing within the last three candles, MACD/RSI/PVT confirmation, and the directional ST10 flip. It can trigger from neutral conditions if these breakout confirmations pass.
-- **Risk plan:** Initial stop is beyond the more conservative of ST10 and the five-candle swing, with a 0.15 × ATR(14) buffer. TP1 is 1.5R, or ST20 for a countertrend breakout when that target is on the profitable side. The alert recommends taking 50% at TP1, moving the stop to breakeven plus fees, and trailing the rest on ST10 candle closes. It also states the RSI/EMA cross exit condition.
+- **Short:** Close below EMA50 and VWAP; slow Supertrend bearish for two closed candles; EMA50/VWAP separation greater than 0.5 × ATR(14); pullback to EMA9 with a close back below it and ST10; EMA9 < EMA26; RSI 35–50 and falling; negative, declining MACD histogram; and PVT < EMA(PVT,10).
+- **Long:** The mirrored trend and pullback checks, RSI 50–65 and rising, positive, rising MACD histogram, and PVT > EMA(PVT,10).
+- **Risk plan:** Short stop is `max(candle high, ST10) + 0.2 × ATR(14)`; long stop is `min(candle low, ST10) − 0.2 × ATR(14)`. TP1 is 1.5R. After taking 50% at TP1, the suggested stop is entry minus fee buffer minus 0.1 × ATR for shorts, or entry plus fee buffer plus 0.1 × ATR for longs. The remaining position is trailed on ST10 candle closes; the alert also includes its RSI/EMA cross exit condition.
 
 Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. This service scans all three timeframes every 15 minutes. The separate [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner) also scans hourly and daily candles; its daily scan runs at 05:32 IST, two minutes after the daily candle closes at 05:30 IST. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
 

@@ -7,6 +7,8 @@ from typing import Sequence
 
 
 MIN_STRATEGY_CANDLES = 50
+FEE_RATE = 0.0005
+MIN_NET_REWARD_RISK = 1.2
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,9 @@ class TradePlan:
     stop_loss: float
     risk_per_unit: float
     take_profit_1: float
+    fee_buffer: float
+    breakeven_stop: float
+    net_reward_risk: float
     ema9: float
     ema26: float
     ema50: float
@@ -44,6 +49,7 @@ class TradePlan:
 @dataclass(frozen=True)
 class StrategyEvaluation:
     matches: dict[str, TradePlan]
+    signal: str = "FLAT"
 
 
 def _ema(values: Sequence[float], period: int) -> list[float | None]:
@@ -202,42 +208,6 @@ def _pvt(closes: Sequence[float], volumes: Sequence[float]) -> list[float]:
     return values
 
 
-def _crossed_up(
-    fast: Sequence[float | None],
-    slow: Sequence[float | None],
-    current_index: int,
-    lookback: int,
-) -> bool:
-    start = max(1, current_index - lookback + 1)
-    return any(
-        fast[index - 1] is not None
-        and slow[index - 1] is not None
-        and fast[index] is not None
-        and slow[index] is not None
-        and fast[index - 1] <= slow[index - 1]
-        and fast[index] > slow[index]
-        for index in range(start, current_index + 1)
-    )
-
-
-def _crossed_down(
-    fast: Sequence[float | None],
-    slow: Sequence[float | None],
-    current_index: int,
-    lookback: int,
-) -> bool:
-    start = max(1, current_index - lookback + 1)
-    return any(
-        fast[index - 1] is not None
-        and slow[index - 1] is not None
-        and fast[index] is not None
-        and slow[index] is not None
-        and fast[index - 1] >= slow[index - 1]
-        and fast[index] < slow[index]
-        for index in range(start, current_index + 1)
-    )
-
-
 def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
     if len(candles) < MIN_STRATEGY_CANDLES:
         raise ValueError(
@@ -303,50 +273,6 @@ def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
     pvt = _pvt(closes, volumes)
     pvt_ema10 = _ema(pvt, 10)
 
-    def bias_at(index: int) -> int:
-        required = (
-            ema9[index],
-            ema26[index],
-            ema50[index],
-            rsi[index],
-            supertrend10[index],
-            supertrend20[index],
-            vwap[index],
-        )
-        if any(value is None for value in required):
-            return 0
-        close = closes[index]
-        ema9_value = ema9[index]
-        ema26_value = ema26[index]
-        ema50_value = ema50[index]
-        rsi_value = rsi[index]
-        st10 = supertrend10[index]
-        st20 = supertrend20[index]
-        vwap_value = vwap[index]
-        if (
-            ema9_value is None
-            or ema26_value is None
-            or ema50_value is None
-            or rsi_value is None
-            or st10 is None
-            or st20 is None
-            or vwap_value is None
-        ):
-            return 0
-        trapped = min(ema50_value, vwap_value) <= close <= max(ema50_value, vwap_value)
-        flat_spread = abs(ema9_value - ema26_value) < 0.0005 * close
-        if (
-            direction10[index] != direction20[index]
-            or trapped
-            or (45 <= rsi_value <= 55 and flat_spread)
-        ):
-            return 0
-        if close > st10 and close > st20 and close > ema50_value and close > vwap_value:
-            return 1
-        if close < st10 and close < st20 and close < ema50_value and close < vwap_value:
-            return -1
-        return 0
-
     last = len(candles) - 1
     if last < 3:
         return StrategyEvaluation({})
@@ -365,7 +291,6 @@ def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
         pvt_ema10[last],
         rsi[last - 1],
         macd_histogram[last - 1],
-        supertrend10[last - 1],
     )
     if any(value is None for value in required_current):
         return StrategyEvaluation({})
@@ -386,7 +311,6 @@ def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
     current_pvt_ema = pvt_ema10[last]
     previous_rsi = rsi[last - 1]
     previous_histogram = macd_histogram[last - 1]
-    previous_st10 = supertrend10[last - 1]
     if any(
         value is None
         for value in (
@@ -404,7 +328,6 @@ def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
             current_pvt_ema,
             previous_rsi,
             previous_histogram,
-            previous_st10,
         )
     ):
         return StrategyEvaluation({})
@@ -423,121 +346,94 @@ def evaluate_strategy(candles: Sequence[MarketCandle]) -> StrategyEvaluation:
     current_pvt_ema = float(current_pvt_ema)
     previous_rsi = float(previous_rsi)
     previous_histogram = float(previous_histogram)
-    previous_st10 = float(previous_st10)
+    atr_spread = 0.5 * current_atr14
+    trend_spread = abs(float(current_ema50) - current_vwap) > atr_spread
+    slow_trend_short = direction20[last - 1] == direction20[last] == -1
+    slow_trend_long = direction20[last - 1] == direction20[last] == 1
 
-    def make_plan(side: str, mode: str) -> TradePlan:
-        sign = 1 if side == "LONG" else -1
-        if sign == 1:
-            stop_loss = min(
-                current_st10,
-                *(item.low for item in candles[-5:]),
-            ) - 0.15 * current_atr14
-        else:
-            stop_loss = max(
-                current_st10,
-                *(item.high for item in candles[-5:]),
-            ) + 0.15 * current_atr14
-        risk = (close - stop_loss) * sign
-        if risk <= 0:
-            raise ValueError("Calculated stop loss must leave positive per-unit risk")
-        countertrend = direction20[last] != sign
-        supertrend_target = current_st20
-        target_distance = (supertrend_target - close) * sign
-        take_profit_1 = (
-            supertrend_target
-            if countertrend and target_distance > 0
-            else close + sign * 1.5 * risk
-        )
-        return TradePlan(
-            side=side,
-            mode=mode,
-            entry=close,
-            stop_loss=stop_loss,
-            risk_per_unit=risk,
-            take_profit_1=take_profit_1,
-            ema9=current_ema9,
-            ema26=current_ema26,
-            ema50=float(current_ema50),
-            supertrend10=current_st10,
-            supertrend20=current_st20,
-            session_vwap=current_vwap,
-            atr14=current_atr14,
-            rsi=current_rsi,
-            macd=current_macd,
-            macd_signal=current_macd_signal,
-            pvt=pvt[last],
-            pvt_ema10=current_pvt_ema,
-        )
-
-    matches: dict[str, TradePlan] = {}
-    current_bias = bias_at(last)
-    established_bias = current_bias == bias_at(last - 1)
-
-    if current_bias == 1 and established_bias:
-        pullback_zone = (
-            candle.low <= current_ema9
-            or candle.low <= current_ema26
-            or candle.low <= current_vwap
-        )
-        if (
-            pullback_zone
-            and candle.low > current_st10
-            and candle.low > current_ema50
-            and close > current_ema9
-            and current_ema9 > current_ema26
-            and 50 <= current_rsi <= 68
-            and current_rsi > float(previous_rsi)
-            and current_histogram > float(previous_histogram)
-            and pvt[last] > current_pvt_ema
-        ):
-            matches["ma_st_vwap_pullback_long"] = make_plan("LONG", "pullback")
-
-    if current_bias == -1 and established_bias:
-        pullback_zone = (
-            candle.high >= current_ema9
-            or candle.high >= current_ema26
-            or candle.high >= current_ema50
-        )
-        if (
-            pullback_zone
-            and candle.high < current_st10
-            and close < current_ema9
-            and current_ema9 < current_ema26
-            and 32 <= current_rsi <= 50
-            and current_rsi < float(previous_rsi)
-            and current_histogram < float(previous_histogram)
-            and pvt[last] < current_pvt_ema
-        ):
-            matches["ma_st_vwap_pullback_short"] = make_plan("SHORT", "pullback")
-
-    crossed_st10_up = (
-        closes[last - 1] <= previous_st10 and close > current_st10
-    )
-    crossed_st10_down = (
-        closes[last - 1] >= previous_st10 and close < current_st10
-    )
-    if (
-        crossed_st10_up
-        and close > current_ema50
-        and close > current_vwap
-        and _crossed_up(ema9, ema26, last, 3)
-        and current_macd > current_macd_signal
-        and current_rsi > 55
-        and pvt[last] > pvt[last - 3]
-        and direction10[last] == 1
-    ):
-        matches["ma_st_vwap_breakout_long"] = make_plan("LONG", "breakout")
-
-    if (
-        crossed_st10_down
-        and close < current_ema50
+    short_match = (
+        close < current_ema50
         and close < current_vwap
-        and _crossed_down(ema9, ema26, last, 3)
-        and current_macd < current_macd_signal
-        and current_rsi < 45
-        and pvt[last] < pvt[last - 3]
-        and direction10[last] == -1
-    ):
-        matches["ma_st_vwap_breakout_short"] = make_plan("SHORT", "breakout")
+        and trend_spread
+        and slow_trend_short
+        and candle.high >= current_ema9
+        and close < current_ema9
+        and close < current_st10
+        and current_ema9 < current_ema26
+        and 35 <= current_rsi <= 50
+        and current_rsi < previous_rsi
+        and current_histogram < 0
+        and current_histogram < previous_histogram
+        and pvt[last] < current_pvt_ema
+    )
+    long_match = (
+        close > current_ema50
+        and close > current_vwap
+        and trend_spread
+        and slow_trend_long
+        and candle.low <= current_ema9
+        and close > current_ema9
+        and close > current_st10
+        and current_ema9 > current_ema26
+        and 50 <= current_rsi <= 65
+        and current_rsi > previous_rsi
+        and current_histogram > 0
+        and current_histogram > previous_histogram
+        and pvt[last] > current_pvt_ema
+    )
 
-    return StrategyEvaluation(matches)
+    if short_match == long_match:
+        return StrategyEvaluation({})
+
+    side = "SHORT" if short_match else "LONG"
+    setup = (
+        "ma_st_vwap_pullback_short"
+        if short_match
+        else "ma_st_vwap_pullback_long"
+    )
+    stop_loss = (
+        max(candle.high, current_st10) + 0.2 * current_atr14
+        if short_match
+        else min(candle.low, current_st10) - 0.2 * current_atr14
+    )
+    risk = stop_loss - close if short_match else close - stop_loss
+    if risk <= 0:
+        return StrategyEvaluation({})
+
+    take_profit_1 = close - 1.5 * risk if short_match else close + 1.5 * risk
+    fee_buffer = close * FEE_RATE * 2
+    net_reward = 1.5 * risk - fee_buffer
+    net_risk = risk + fee_buffer
+    net_reward_risk = net_reward / net_risk
+    if net_reward <= 0 or net_reward_risk < MIN_NET_REWARD_RISK:
+        return StrategyEvaluation({})
+
+    breakeven_stop = (
+        close - fee_buffer - 0.1 * current_atr14
+        if short_match
+        else close + fee_buffer + 0.1 * current_atr14
+    )
+    plan = TradePlan(
+        side=side,
+        mode="pullback",
+        entry=close,
+        stop_loss=stop_loss,
+        risk_per_unit=risk,
+        take_profit_1=take_profit_1,
+        fee_buffer=fee_buffer,
+        breakeven_stop=breakeven_stop,
+        net_reward_risk=net_reward_risk,
+        ema9=current_ema9,
+        ema26=current_ema26,
+        ema50=float(current_ema50),
+        supertrend10=current_st10,
+        supertrend20=float(current_st20),
+        session_vwap=current_vwap,
+        atr14=current_atr14,
+        rsi=current_rsi,
+        macd=current_macd,
+        macd_signal=current_macd_signal,
+        pvt=pvt[last],
+        pvt_ema10=current_pvt_ema,
+    )
+    return StrategyEvaluation({setup: plan}, side)

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from io import BytesIO
 import logging
-import math
-import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,6 +103,97 @@ class IndicatorTests(unittest.TestCase):
 
 
 class StrategyTests(unittest.TestCase):
+    @staticmethod
+    def evaluate_controlled_setup(
+        side: str,
+        *,
+        tight_risk: bool = False,
+    ):
+        count = 60
+        last = count - 1
+        is_short = side == "SHORT"
+        ema9_value = 100.02 if tight_risk and is_short else (
+            100.5 if is_short else 99.5
+        )
+        ema26_value = 101.0 if is_short else 99.0
+        ema50_value = 105.0 if is_short else 95.0
+        vwap_value = 106.0 if is_short else 94.0
+        fast_st_value = (
+            100.1 if tight_risk and is_short else (102.0 if is_short else 98.0)
+        )
+        highs = [101.0] * count
+        lows = [99.0] * count
+        if tight_risk:
+            highs[last] = 100.05
+        candles = [
+            MarketCandle(
+                1_764_000_000 + index * 900,
+                100.0,
+                highs[index],
+                lows[index],
+                100.0,
+                10.0,
+            )
+            for index in range(count)
+        ]
+        ema9 = [ema9_value] * count
+        ema26 = [ema26_value] * count
+        ema50 = [ema50_value] * count
+        macd_fast = [
+            ema26_value - 0.5 if is_short else ema26_value + 0.5
+        ] * count
+        macd_fast[last] = (
+            ema26_value - 1.0 if is_short else ema26_value + 1.0
+        )
+        signal_values = [0.0] * count
+        pvt_values = [8.0 if is_short else 10.0] * count
+        pvt_ema = [9.0] * count
+        ema9_calls = 0
+
+        def fake_ema(values, period):
+            nonlocal ema9_calls
+            if period == 9:
+                ema9_calls += 1
+                return ema9 if ema9_calls == 1 else signal_values
+            if period == 10:
+                return pvt_ema
+            if period == 12:
+                return macd_fast
+            if period == 26:
+                return ema26
+            if period == 50:
+                return ema50
+            raise AssertionError(f"Unexpected EMA period: {period}")
+
+        def fake_rsi(values, period=14):
+            result = [45.0] * count
+            result[last - 1] = 41.0 if is_short else 59.0
+            result[last] = 40.0 if is_short else 60.0
+            return result
+
+        def fake_atr(values, period):
+            atr = 1.0
+            return [atr] * count
+
+        def fake_supertrend(values, atr_values, multiplier):
+            is_fast = multiplier == 3.0
+            value = fast_st_value if is_fast else (103.0 if is_short else 97.0)
+            direction = -1 if is_short else 1
+            return [value] * count, [direction] * count
+
+        with (
+            patch("strategy._ema", side_effect=fake_ema),
+            patch("strategy._rsi", side_effect=fake_rsi),
+            patch("strategy._atr", side_effect=fake_atr),
+            patch("strategy._supertrend", side_effect=fake_supertrend),
+            patch(
+                "strategy._session_vwap",
+                return_value=[vwap_value] * count,
+            ),
+            patch("strategy._pvt", return_value=pvt_values),
+        ):
+            return evaluate_strategy(candles)
+
     def test_session_vwap_resets_at_utc_midnight(self) -> None:
         candles = [
             MarketCandle(86_300, 12, 12, 12, 12, 2),
@@ -120,170 +209,45 @@ class StrategyTests(unittest.TestCase):
             for index in range(60)
         ]
 
-        self.assertEqual(evaluate_strategy(candles).matches, {})
-
-    def test_confirmed_supertrend_breakout_creates_a_breakout_plan(self) -> None:
-        closes = [
-            500 * (1 - 0.0005 * index + 0.006 * math.sin(index * 0.65))
-            for index in range(119)
-        ]
-        closes.append(closes[-1] * 1.04)
-        candles = []
-        for index, close in enumerate(closes):
-            previous_close = closes[index - 1] if index else close
-            candles.append(
-                MarketCandle(
-                    1_764_000_000 + index * 900,
-                    previous_close,
-                    max(previous_close, close) * 1.003,
-                    min(previous_close, close) * 0.997,
-                    close,
-                    1000 if index == 119 else 200,
-                )
-            )
-
         result = evaluate_strategy(candles)
+        self.assertEqual(result.signal, "FLAT")
+        self.assertEqual(result.matches, {})
 
-        plan = result.matches["ma_st_vwap_breakout_long"]
-        self.assertEqual(plan.mode, "breakout")
-        self.assertEqual(plan.side, "LONG")
-        self.assertAlmostEqual(
-            plan.take_profit_1,
-            plan.entry + 1.5 * plan.risk_per_unit,
-        )
+    def test_short_signal_uses_requested_stops_fees_and_net_reward_filter(self) -> None:
+        result = self.evaluate_controlled_setup("SHORT")
 
-    def test_pullback_signal_has_a_valid_stop_and_one_and_a_half_r_target(self) -> None:
-        rng = random.Random(12)
-        level = rng.uniform(50, 1000)
-        drift = rng.uniform(0.0004, 0.003)
-        amplitude = rng.uniform(0.001, 0.02)
-        phase = rng.random() * 6.28
-        closes = [
-            level
-            * (
-                1
-                + drift * index
-                + amplitude
-                * math.sin(index * rng.uniform(0.25, 1.0) + phase)
-            )
-            for index in range(120)
-        ]
-        candles = []
-        for index, close in enumerate(closes):
-            previous_close = closes[index - 1] if index else close
-            candles.append(
-                MarketCandle(
-                    1_764_000_000 + index * 900,
-                    previous_close,
-                    max(previous_close, close) * 1.002,
-                    min(previous_close, close) * 0.998,
-                    close,
-                    rng.uniform(100, 1000),
-                )
-            )
-        last = candles[-1]
-        candles[-1] = MarketCandle(
-            last.timestamp,
-            last.open,
-            max(last.high, last.close * 1.001),
-            min(last.low, last.close * 0.99),
-            last.close,
-            last.volume,
-        )
-
-        result = evaluate_strategy(candles)
-
-        plan = result.matches["ma_st_vwap_pullback_long"]
-        self.assertEqual(plan.side, "LONG")
-        self.assertGreater(plan.entry, plan.stop_loss)
-        self.assertAlmostEqual(
-            plan.take_profit_1,
-            plan.entry + 1.5 * plan.risk_per_unit,
-        )
-
-        class FakeMarketData:
-            def live_products(self) -> list[Product]:
-                return [Product("BTCUSD", "perpetual")]
-
-            def ohlcv_candles(self, symbol: str, now: int) -> list[MarketCandle]:
-                self.assert_request(symbol, now)
-                return candles
-
-            @staticmethod
-            def assert_request(symbol: str, now: int) -> None:
-                if symbol != "BTCUSD" or now <= 0:
-                    raise AssertionError("Unexpected product or candle request time")
-
-        with tempfile.TemporaryDirectory() as directory:
-            store = AlertStore(Path(directory) / "state.sqlite3")
-            scanner = Scanner(
-                FakeMarketData(),
-                store,
-                None,
-                dry_run=True,
-                exchange="Delta Exchange",
-                timeframe="15m",
-            )
-            try:
-                signals = scanner.scan(defer_notifications=True)
-                pullback = [
-                    signal
-                    for signal in signals
-                    if signal.setup == "ma_st_vwap_pullback_long"
-                ]
-                self.assertEqual(len(pullback), 1)
-                self.assertIsNotNone(pullback[0].plan)
-            finally:
-                store.close()
-
-    def test_bearish_pullback_produces_a_mirrored_short_trade_plan(self) -> None:
-        rng = random.Random(4)
-        level = rng.uniform(100, 1000)
-        drift = rng.uniform(0.0004, 0.003)
-        amplitude = rng.uniform(0.001, 0.02)
-        phase = rng.random() * 6.28
-        closes = [
-            level
-            * (
-                1
-                - drift * index
-                + amplitude
-                * math.sin(index * rng.uniform(0.25, 1.0) + phase)
-            )
-            for index in range(120)
-        ]
-        candles = []
-        for index, close in enumerate(closes):
-            previous_close = closes[index - 1] if index else close
-            candles.append(
-                MarketCandle(
-                    1_764_000_000 + index * 900,
-                    previous_close,
-                    max(previous_close, close) * 1.002,
-                    min(previous_close, close) * 0.998,
-                    close,
-                    rng.uniform(100, 1000),
-                )
-            )
-        last = candles[-1]
-        candles[-1] = MarketCandle(
-            last.timestamp,
-            last.open,
-            max(last.high, last.close * 1.01),
-            min(last.low, last.close * 0.999),
-            last.close,
-            last.volume,
-        )
-
-        result = evaluate_strategy(candles)
-
+        self.assertEqual(result.signal, "SHORT")
+        self.assertEqual(len(result.matches), 1)
         plan = result.matches["ma_st_vwap_pullback_short"]
         self.assertEqual(plan.side, "SHORT")
-        self.assertGreater(plan.stop_loss, plan.entry)
+        self.assertAlmostEqual(plan.stop_loss, 102.2)
+        self.assertAlmostEqual(plan.risk_per_unit, 2.2)
+        self.assertAlmostEqual(plan.take_profit_1, 96.7)
+        self.assertAlmostEqual(plan.fee_buffer, 0.1)
+        self.assertAlmostEqual(plan.breakeven_stop, 99.8)
         self.assertAlmostEqual(
-            plan.take_profit_1,
-            plan.entry - 1.5 * plan.risk_per_unit,
+            plan.net_reward_risk,
+            (1.5 * 2.2 - 0.1) / (2.2 + 0.1),
         )
+
+    def test_long_signal_uses_mirrored_stops_fees_and_targets(self) -> None:
+        result = self.evaluate_controlled_setup("LONG")
+
+        self.assertEqual(result.signal, "LONG")
+        self.assertEqual(len(result.matches), 1)
+        plan = result.matches["ma_st_vwap_pullback_long"]
+        self.assertEqual(plan.side, "LONG")
+        self.assertAlmostEqual(plan.stop_loss, 97.8)
+        self.assertAlmostEqual(plan.risk_per_unit, 2.2)
+        self.assertAlmostEqual(plan.take_profit_1, 103.3)
+        self.assertAlmostEqual(plan.fee_buffer, 0.1)
+        self.assertAlmostEqual(plan.breakeven_stop, 100.2)
+
+    def test_fee_adjusted_reward_filter_returns_flat_for_tight_risk(self) -> None:
+        result = self.evaluate_controlled_setup("SHORT", tight_risk=True)
+
+        self.assertEqual(result.signal, "FLAT")
+        self.assertEqual(result.matches, {})
 
 
 class BingXClientTests(unittest.TestCase):
@@ -1083,6 +1047,9 @@ class AlertStoreTests(unittest.TestCase):
                 stop_loss=99,
                 risk_per_unit=2,
                 take_profit_1=104,
+                fee_buffer=0.101,
+                breakeven_stop=101.501,
+                net_reward_risk=1.4,
                 ema9=100,
                 ema26=98,
                 ema50=95,
@@ -1101,8 +1068,13 @@ class AlertStoreTests(unittest.TestCase):
         message = _format_messages([signal])[0][0]
 
         self.assertIn("MA/ST/VWAP pullback LONG", message)
-        self.assertIn("Entry 101 | SL 99 (2 risk/unit) | TP1 104", message)
-        self.assertIn("breakeven plus fees", message)
+        self.assertIn("SIGNAL = LONG", message)
+        self.assertIn("Entry 101 | SL 99 (2 risk/unit) | TP1 104 | net R 1.40", message)
+        self.assertIn(
+            "Post-TP1 SL 101.501 (fee buffer 0.101, 0.1 ATR)",
+            message,
+        )
+        self.assertIn("breakeven-plus-fees", message)
         self.assertIn("RSI > 75 and EMA9 crosses below EMA26", message)
 
     def test_telegram_messages_stay_below_limit_and_keep_signal_batches(self) -> None:

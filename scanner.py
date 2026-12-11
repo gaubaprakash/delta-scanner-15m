@@ -147,16 +147,12 @@ def _google_sheet_symbol_config() -> dict[str, set[str]]:
 STRATEGY_SETUPS = (
     "ma_st_vwap_pullback_long",
     "ma_st_vwap_pullback_short",
-    "ma_st_vwap_breakout_long",
-    "ma_st_vwap_breakout_short",
 )
 SETUP_LABELS = {
     "overbought_bullish": "RSI > 70 and bullish MACD",
     "oversold_bearish": "RSI < 30 and bearish MACD",
     "ma_st_vwap_pullback_long": "MA/ST/VWAP pullback LONG",
     "ma_st_vwap_pullback_short": "MA/ST/VWAP pullback SHORT",
-    "ma_st_vwap_breakout_long": "MA/ST/VWAP breakout LONG",
-    "ma_st_vwap_breakout_short": "MA/ST/VWAP breakout SHORT",
 }
 
 
@@ -903,8 +899,14 @@ def _format_messages(
                     else signal.indicators.macd_signal
                 )
                 ema50 = signal.plan.ema50 if signal.plan else signal.indicators.ema50
+                directional_signal = (
+                    f"SIGNAL = {signal.plan.side}\n"
+                    if signal.plan is not None
+                    else ""
+                )
                 entry = (
                     f"{signal.product.symbol}: {SETUP_LABELS[signal.setup]}\n"
+                    f"{directional_signal}"
                     f"RSI {rsi:.2f} | MACD {macd:.6g} | "
                     f"signal {macd_signal:.6g}\n"
                     f"Close {signal.indicators.close:.6g} | "
@@ -926,9 +928,13 @@ def _format_messages(
                         f"PVT {plan.pvt:.6g} vs EMA10 {plan.pvt_ema10:.6g}\n"
                         f"Entry {plan.entry:.6g} | SL {plan.stop_loss:.6g} "
                         f"({plan.risk_per_unit:.6g} risk/unit) | "
-                        f"TP1 {plan.take_profit_1:.6g}\n"
-                        f"Plan: TP1 is 50%; then move SL to breakeven plus fees "
-                        f"and trail the rest on ST10 candle closes. Exit early if "
+                        f"TP1 {plan.take_profit_1:.6g} | "
+                        f"net R {plan.net_reward_risk:.2f}\n"
+                        f"Post-TP1 SL {plan.breakeven_stop:.6g} "
+                        f"(fee buffer {plan.fee_buffer:.6g}, 0.1 ATR). "
+                        f"Plan: take 50% at TP1; then move SL to this "
+                        f"breakeven-plus-fees level and trail the rest on "
+                        f"ST10 candle closes. Exit early if "
                         f"{exit_condition}."
                     )
                 if len(current) + 2 + len(entry) > 3500 and current != header:
