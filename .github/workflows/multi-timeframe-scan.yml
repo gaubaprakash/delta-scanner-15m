@@ -5,7 +5,9 @@ on:
     branches:
       - main
   schedule:
-    - cron: "2,17,32,47 * * * *"
+    - cron: "4,19,34,49 * * * *"
+    - cron: "3 * * * *"
+    - cron: "2 0 * * *"
   workflow_dispatch:
 
 permissions:
@@ -65,8 +67,20 @@ jobs:
           restore-keys: |
             scanner-multitimeframe-state-
 
-      - name: Run multi-timeframe scan
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '2,17,32,47 * * * *'
+      - name: Run 15-minute scan
+        if: github.event.schedule == '4,19,34,49 * * * *'
+        run: python main.py --once --timeframe 15m
+
+      - name: Run hourly scan
+        if: github.event.schedule == '3 * * * *'
+        run: python main.py --once --timeframe 1h
+
+      - name: Run daily scan
+        if: github.event.schedule == '2 0 * * *'
+        run: python main.py --once --timeframe 1d
+
+      - name: Run all timeframes
+        if: github.event_name == 'workflow_dispatch'
         run: python main.py --once
 
       - name: Save multi-timeframe scanner state

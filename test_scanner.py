@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 from indicators import Indicators, calculate_indicators, matching_setups
-from main import ISTFormatter, parse_args
+from main import ISTFormatter, _next_scan_at, parse_args
 from scanner import (
     AlertStore,
     BinanceUsdMFuturesClient,
@@ -844,6 +844,11 @@ class EnvironmentFileTests(unittest.TestCase):
 
 
 class ScannerCreationTests(unittest.TestCase):
+    def test_continuous_scans_wait_for_next_candle_boundary(self) -> None:
+        self.assertEqual(_next_scan_at("15m", 899), 900)
+        self.assertEqual(_next_scan_at("1h", 3601), 7200)
+        self.assertEqual(_next_scan_at("1d", 86_401), 172_800)
+
     def test_all_timeframes_are_enabled_by_default_and_can_be_selected(self) -> None:
         with (
             patch("scanner.load_environment_file"),

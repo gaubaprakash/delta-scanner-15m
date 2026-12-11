@@ -20,6 +20,11 @@ from scanner import (
 INCOMPLETE_SCAN_RETRY_SECONDS = 60
 
 
+def _next_scan_at(timeframe: str, now: float) -> int:
+    interval = TIMEFRAME_SECONDS[timeframe]
+    return ((int(now) + interval - 1) // interval) * interval
+
+
 class ISTFormatter(logging.Formatter):
     def formatTime(self, record: logging.LogRecord, datefmt: str | None = None) -> str:
         timestamp = datetime.fromtimestamp(record.created, IST_TIMEZONE)
@@ -88,7 +93,10 @@ def main() -> int:
                     return 1
                 return 0
 
-            next_scans = {timeframe: time.time() for timeframe in timeframes}
+            next_scans = {
+                timeframe: _next_scan_at(timeframe, time.time())
+                for timeframe in timeframes
+            }
             while True:
                 now = time.time()
                 due_timeframes = {
