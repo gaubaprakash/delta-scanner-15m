@@ -13,7 +13,7 @@ Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight.
 - **Long:** The mirrored trend and pullback checks, RSI 50–65 and rising, positive, rising MACD histogram, and PVT > EMA(PVT,10).
 - **Risk plan:** Short stop is `max(candle high, ST10) + 0.2 × ATR(14)`; long stop is `min(candle low, ST10) − 0.2 × ATR(14)`. TP1 is 1.5R. After taking 50% at TP1, the suggested stop is entry minus fee buffer minus 0.1 × ATR for shorts, or entry plus fee buffer plus 0.1 × ATR for longs. The remaining position is trailed on ST10 candle closes; the alert also includes its RSI/EMA cross exit condition.
 
-Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. The continuous runner waits for the next candle boundary when it starts, then scans each timeframe at its own interval. GitHub Actions scans 15-minute candles four minutes after each close, hourly candles three minutes after each close, and daily candles at 00:02 UTC (05:32 IST), two minutes after the daily candle closes at 05:30 IST. Scheduled workflow runs can be delayed. The separate [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner) also scans hourly and daily candles. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
+Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. The continuous runner waits for the next candle boundary when it starts, then scans each timeframe at its own interval. GitHub Actions schedules 15-minute scans on quarter-hour boundaries, hourly scans on UTC hour boundaries, and daily scans at 00:00 UTC (05:30 IST). The workflow adds no post-close delay, though GitHub may start scheduled runs late. The separate [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner) also scans hourly and daily candles. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
 
 The scanner uses the exchanges' public market-data endpoints and does not place trades or require an API key:
 
@@ -93,7 +93,7 @@ python main.py
 
 ## GitHub Actions automation
 
-The `Delta scanner multi-timeframe` workflow scans each timeframe shortly after its candle closes. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
+The `Delta scanner multi-timeframe` workflow scans each timeframe at its candle boundary. GitHub Actions scheduled runs can still be delayed by GitHub. Add `TELEGRAM_BOT_TOKEN`
 and `TELEGRAM_CHAT_ID` as repository secrets under **Settings → Secrets and variables
 → Actions**. You can also start a scan manually from the repository's **Actions** tab.
 
