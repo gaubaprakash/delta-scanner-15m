@@ -880,7 +880,7 @@ class EnvironmentFileTests(unittest.TestCase):
 
 
 class ScannerCreationTests(unittest.TestCase):
-    def test_only_15m_is_enabled_by_default_and_other_timeframes_can_be_selected(self) -> None:
+    def test_all_timeframes_are_enabled_by_default_and_can_be_selected(self) -> None:
         with (
             patch("scanner.load_environment_file"),
             patch("scanner.AlertStore"),
@@ -890,7 +890,7 @@ class ScannerCreationTests(unittest.TestCase):
         try:
             self.assertEqual(
                 {item.timeframe for item in scanner.scanners},
-                {"15m"},
+                {"15m", "1h", "1d"},
             )
         finally:
             stores.close()

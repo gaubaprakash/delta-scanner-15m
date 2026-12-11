@@ -34,7 +34,7 @@ TIMEFRAME_SECONDS = {
     "1d": 24 * 60 * 60,
 }
 TIMEFRAME_LABELS = {"15m": "15-minute", "1h": "1-hour", "1d": "daily"}
-ACTIVE_TIMEFRAMES = ("15m",)
+ACTIVE_TIMEFRAMES = ("15m", "1h", "1d")
 TIMEFRAME_SYMBOL_ENV = {
     ("delta", "15m"): "DELTA_15M_SYMBOLS",
     ("delta", "1h"): "DELTA_1H_SYMBOLS",

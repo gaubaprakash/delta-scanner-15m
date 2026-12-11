@@ -1,4 +1,4 @@
-name: Delta scanner 15-minute
+name: Delta scanner multi-timeframe
 
 on:
   push:
@@ -39,15 +39,45 @@ jobs:
           restore-keys: |
             scanner-15m-state-
 
-      - name: Run 15-minute scan
-        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '2,17,32,47 * * * *'
-        run: python main.py --once --timeframe 15m
+      - name: Restore daily scanner state
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            delta_scanner_1d_state.sqlite3
+            bingx_scanner_1d_state.sqlite3
+          key: scanner-1d-state-${{ github.run_id }}
+          restore-keys: |
+            scanner-1d-state-
 
-      - name: Save 15-minute scanner state
+      - name: Restore multi-timeframe scanner state
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            delta_scanner_state.sqlite3
+            bingx_scanner_state.sqlite3
+            delta_scanner_1h_state.sqlite3
+            bingx_scanner_1h_state.sqlite3
+            delta_scanner_1d_state.sqlite3
+            bingx_scanner_1d_state.sqlite3
+          key: scanner-multitimeframe-state-${{ github.run_id }}
+          restore-keys: |
+            scanner-multitimeframe-state-
+
+      - name: Run multi-timeframe scan
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '2,17,32,47 * * * *'
+        run: python main.py --once
+
+      - name: Save multi-timeframe scanner state
         if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
         uses: actions/cache/save@v4
         with:
           path: |
             delta_scanner_state.sqlite3
             bingx_scanner_state.sqlite3
-          key: scanner-15m-state-${{ github.run_id }}
+            delta_scanner_1h_state.sqlite3
+            bingx_scanner_1h_state.sqlite3
+            delta_scanner_1d_state.sqlite3
+            bingx_scanner_1d_state.sqlite3
+          key: scanner-multitimeframe-state-${{ github.run_id }}

@@ -1,6 +1,6 @@
-# 15-minute crypto signal scanner
+# Multi-timeframe crypto signal scanner
 
-This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute candles**. It sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
+This standalone Python service scans configured Delta Exchange, BingX, and Binance USD-M Futures perpetual contracts using completed **15-minute, 1-hour, and daily candles**. It sends both the existing RSI/MACD/EMA50 alerts and the MA/ST/VWAP strategy alerts.
 
 - Existing long/short setups: RSI > 70 with bullish MACD and close > EMA50, or RSI < 30 with bearish MACD and close < EMA50.
 - Added MA/ST/VWAP setups: EMA(9/26/50), SuperTrend(10,3) and SuperTrend(20,5), UTC-session VWAP, RSI(14), MACD(12,26,9), and PVT confirmation for pullback and breakout entries.
@@ -13,7 +13,7 @@ Session VWAP uses HLC3 weighted by candle volume and resets at UTC midnight.
 - **Mode B breakout:** Requires a close crossing ST10, EMA9/26 crossing within the last three candles, MACD/RSI/PVT confirmation, and the directional ST10 flip. It can trigger from neutral conditions if these breakout confirmations pass.
 - **Risk plan:** Initial stop is beyond the more conservative of ST10 and the five-candle swing, with a 0.15 × ATR(14) buffer. TP1 is 1.5R, or ST20 for a countertrend breakout when that target is on the profitable side. The alert recommends taking 50% at TP1, moving the stop to breakeven plus fees, and trailing the rest on ST10 candle closes. It also states the RSI/EMA cross exit condition.
 
-Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. This service scans 15-minute candles every 15 minutes. Hourly and daily scans are handled by the separate [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner); its daily scan runs at 05:32 IST, two minutes after the daily candle closes at 05:30 IST. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
+Only new signal alerts are sent, grouped by exchange and timeframe. No-match notices and their diagnostic explanations are not sent. Incomplete exchange scans are retried every 60 seconds until complete, without repeating already completed exchanges. This service scans all three timeframes every 15 minutes. The separate [delta-scanner repository](https://github.com/gaubaprakash/delta-scanner) also scans hourly and daily candles; its daily scan runs at 05:32 IST, two minutes after the daily candle closes at 05:30 IST. A signal is sent once while the condition remains true for that exchange and symbol; it can alert again if the condition first becomes false and later true again. Alert state is stored separately for each exchange, timeframe, and setup.
 
 The scanner uses the exchanges' public market-data endpoints and does not place trades or require an API key:
 
@@ -85,7 +85,7 @@ perpetual contract.
 
 ## Run
 
-Run continuous 15-minute scans (the default):
+Run continuous scans on all three timeframes (the default):
 
 ```powershell
 python main.py
@@ -93,23 +93,24 @@ python main.py
 
 ## GitHub Actions automation
 
-The `Delta scanner 15-minute` workflow scans only 15-minute candles every 15 minutes. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
+The `Delta scanner multi-timeframe` workflow scans all three timeframes every 15 minutes. GitHub Actions scheduled runs can be delayed. Add `TELEGRAM_BOT_TOKEN`
 and `TELEGRAM_CHAT_ID` as repository secrets under **Settings → Secrets and variables
 → Actions**. You can also start a scan manually from the repository's **Actions** tab.
 
-Run one 15-minute scan:
+Run one scan across all timeframes:
 
 ```powershell
-python main.py --once --timeframe 15m
+python main.py --once
 ```
 
-Run continuous scans for a selected timeframe:
+Run one scan for a selected timeframe:
 
 ```powershell
-python main.py --timeframe 15m
+python main.py --once --timeframe 1h
 ```
 
-Without `--timeframe`, scans default to `15m`.
+Pass `--timeframe` multiple times to select multiple intervals. Without it, scans use
+`15m`, `1h`, and `1d`.
 
 Preview signals without Telegram or changing the saved alert state:
 
